@@ -1,0 +1,154 @@
+# --------------------------------------------
+# 1. IMPORT LIBRARIES
+# --------------------------------------------
+import tensorflow as tf
+from tensorflow.keras.applications import VGG16
+from tensorflow.keras import layers, models
+import matplotlib.pyplot as plt
+
+
+# --------------------------------------------
+# 2. LOAD DATA FROM FOLDERS
+# --------------------------------------------
+def load_data():
+    img_size = (224, 224)
+    batch_size = 32
+
+    train_ds = tf.keras.preprocessing.image_dataset_from_directory(
+        "dataset/train",
+        image_size=img_size,
+        batch_size=batch_size
+    )
+
+    val_ds = tf.keras.preprocessing.image_dataset_from_directory(
+        "dataset/val",
+        image_size=img_size,
+        batch_size=batch_size
+    )
+
+    test_ds = tf.keras.preprocessing.image_dataset_from_directory(
+        "dataset/test",
+        image_size=img_size,
+        batch_size=batch_size,
+        shuffle=False
+    )
+
+    return train_ds, val_ds, test_ds
+
+
+# --------------------------------------------
+# 3. CREATE MODEL WITH VGG16 BASE
+# --------------------------------------------
+def create_model(trainable_layers=None):
+    """
+    trainable_layers:
+        None  → freeze all VGG16 layers
+        "all" → train whole VGG16
+        int   → train last N layers only
+    """
+
+    base_model = VGG16(weights="imagenet", include_top=False, input_shape=(224, 224, 3))
+
+    # Freeze all layers first
+    for layer in base_model.layers:
+        layer.trainable = False
+
+    # Fine-tuning options
+    if trainable_layers == "all":
+        for layer in base_model.layers:
+            layer.trainable = True
+
+    elif isinstance(trainable_layers, int):
+        for layer in base_model.layers[-trainable_layers:]:
+            layer.trainable = True
+
+    # Add simple classifier on top
+    x = base_model.output
+    x = layers.Flatten()(x)
+    x = layers.Dense(128, activation="relu")(x)
+    x = layers.Dense(1, activation="sigmoid")(x)
+
+    model = models.Model(inputs=base_model.input, outputs=x)
+
+    model.compile(
+        optimizer="adam",
+        loss="binary_crossentropy",
+        metrics=["accuracy"]
+    )
+
+    return model
+
+
+# --------------------------------------------
+# 4. TRAIN MODEL
+# --------------------------------------------
+def train_model(model, train_ds, val_ds, title):
+    print(f"\nTraining: {title}\n")
+
+    history = model.fit(
+        train_ds,
+        validation_data=val_ds,
+        epochs=5
+    )
+
+    return history
+
+
+# --------------------------------------------
+# 5. PLOT ACCURACY COMPARISON
+# --------------------------------------------
+def plot_history(histories, labels):
+    plt.figure()
+
+    for h, label in zip(histories, labels):
+        plt.plot(h.history["val_accuracy"], label=label)
+
+    plt.title("Fine-Tuning Comparison")
+    plt.xlabel("Epoch")
+    plt.ylabel("Validation Accuracy")
+    plt.legend()
+    plt.show()
+
+
+# --------------------------------------------
+# 6. MAIN PROGRAM
+# --------------------------------------------
+def main():
+
+    # Load dataset
+    train_ds, val_ds, test_ds = load_data()
+
+    histories = []
+    labels = []
+
+    # -------------------------------
+    # A. Transfer learning (freeze all)
+    # -------------------------------
+    model_freeze = create_model(trainable_layers=None)
+    h1 = train_model(model_freeze, train_ds, val_ds, "Frozen VGG16")
+    histories.append(h1)
+    labels.append("Frozen")
+
+    # -------------------------------
+    # B. Partial fine-tuning (last 4 layers)
+    # -------------------------------
+    model_partial = create_model(trainable_layers=4)
+    h2 = train_model(model_partial, train_ds, val_ds, "Partial Fine-Tuning")
+    histories.append(h2)
+    labels.append("Partial")
+
+    # -------------------------------
+    # C. Full fine-tuning (whole VGG16)
+    # -------------------------------
+    model_full = create_model(trainable_layers="all")
+    h3 = train_model(model_full, train_ds, val_ds, "Full Fine-Tuning")
+    histories.append(h3)
+    labels.append("Full")
+
+    # Plot comparison
+    plot_history(histories, labels)
+
+
+# Run program
+if __name__ == "__main__":
+    main()
